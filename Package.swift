@@ -27,7 +27,7 @@ let package = Package(
         .package(url: "https://github.com/vapor/postgres-nio.git", from: "1.32.0"),
         .package(url: "https://github.com/vapor/jwt-kit.git", from: "5.4.0"),
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.2.0"),
-        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.7.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", "1.5.0"..<"1.6.0"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.6.0"),
         .package(url: "https://github.com/apple/swift-metrics.git", from: "2.5.0"),
         .package(url: "https://github.com/apple/swift-distributed-tracing.git", from: "1.2.0"),
@@ -36,6 +36,7 @@ let package = Package(
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.33.0"),
         .package(url: "https://github.com/apple/swift-http-types.git", from: "1.5.0"),
         .package(url: "https://github.com/swiftlang/swift-docc-plugin.git", from: "1.4.0"),
+        .package(url: "https://github.com/ordo-one/package-benchmark.git", from: "1.31.0"),
     ],
     targets: [
         // MARK: - Library targets
@@ -144,6 +145,22 @@ let package = Package(
             ],
             resources: [.process("Schema.sql")],
             swiftSettings: strictConcurrency
+        ),
+
+        // MARK: - Benchmark target
+
+        .executableTarget(
+            name: "DDSMCPBenchmarks",
+            dependencies: [
+                "DDSMCPCore",
+                "DDSMCPConfig",
+                "DDSMCPPostgres",
+                .product(name: "Benchmark", package: "package-benchmark"),
+            ],
+            path: "Benchmarks/DDSMCPBenchmarks",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "package-benchmark")
+            ]
         ),
     ]
 )
