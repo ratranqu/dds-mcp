@@ -142,6 +142,7 @@ let package = Package(
                 "DDSMCPServer",
                 .product(name: "MCP", package: "swift-sdk"),
             ],
+            resources: [.process("Schema.sql")],
             swiftSettings: strictConcurrency
         ),
     ]
