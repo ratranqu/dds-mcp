@@ -1,0 +1,17 @@
+.build
+.swiftpm
+.git
+.github
+.vscode
+.idea
+docs/_site
+deploy
+docker-compose.yml
+*.md
+!README.md
+Tests
+Benchmarks
+coverage
+*.profraw
+*.profdata
+.benchmarkBaselines

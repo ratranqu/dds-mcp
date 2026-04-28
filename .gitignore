@@ -1,0 +1,44 @@
+# Swift / SwiftPM
+.build/
+.swiftpm/
+Package.resolved.lock
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+.netrc
+
+# Generated
+docs/_site/
+docs/.docc-build/
+*.dSYM.zip
+*.dSYM
+
+# Coverage
+*.profraw
+*.profdata
+coverage/
+coverage-report/
+coverage.lcov
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local config / secrets
+*.local.yaml
+*.local.yml
+.env
+.env.*
+
+# Benchmarks
+.benchmarkBaselines/.tmp/
+
+# Temporary files
+*.tmp
+*.bak
