@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dds-mcp-default-deny
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dds-mcp
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # Replace with your gateway / mesh / ingress source. Default-deny
+        # otherwise so only the configured peer can reach the MCP endpoint.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress
+      ports:
+        - port: 8080
+          protocol: TCP

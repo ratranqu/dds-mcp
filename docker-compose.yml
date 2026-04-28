@@ -1,0 +1,48 @@
+# Local-development compose stack: Postgres for the integration tests
+# and the dds-mcp server itself with stdio transport disabled (HTTP only).
+#
+# Bring up:
+#   docker compose up -d postgres
+#   swift run dds-mcp serve --config examples/config.example.yaml
+#
+# Or run the full container:
+#   docker compose up --build
+#
+# The integration test suite uses its own ad-hoc container via the
+# `Testcontainers`-style helper in DDSMCPIntegrationTests; this file
+# is purely for interactive development.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dds
+      POSTGRES_PASSWORD: dds
+      POSTGRES_DB: dds
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./Tests/DDSMCPIntegrationTests/Schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dds -d dds"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  dds-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TRADES_DB_URL: postgres://dds:dds@postgres:5432/dds
+      DDS_MCP_PUBLIC_URL: http://localhost:8080
+      OAUTH_ISSUER_URL: http://localhost:8181/realms/dds
+      OAUTH_AUDIENCE: dds-mcp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    volumes:
+      - ./examples/config.example.yaml:/etc/dds-mcp/config.yaml:ro
+    ports:
+      - "8080:8080"

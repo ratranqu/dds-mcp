@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dds-mcp-config
+data:
+  config.yaml: |
+    server:
+      transport: http
+      http:
+        bind: 0.0.0.0
+        port: 8080
+        publicURL: ${env:DDS_MCP_PUBLIC_URL}
+
+    oauth:
+      enabled: true
+      issuerURL: ${env:OAUTH_ISSUER_URL}
+      audience: ${env:OAUTH_AUDIENCE}
+      jwksRefreshSeconds: 3600
+      requiredScopes: [mcp.use]
+
+    telemetry:
+      serviceName: dds-mcp
+      otlp:
+        endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
+        wire: grpc
+      sampling:
+        strategy: parentbased-traceidratio
+        ratio: 1.0
+
+    datasources:
+      - id: trades
+        kind: postgres
+        mode: read-only
+        postgres:
+          url: ${file:/run/secrets/trades-db-url}
+          pool:   { minimum: 2, maximum: 16 }
+          limits: { queryTimeoutSeconds: 30, maxRows: 10000, maxResultBytes: 8388608 }
+          schema: { introspectOnStartup: true, refreshTTLSeconds: 0 }
+
+    acl:
+      - principal:
+          anyGroup: [traders]
+        allow:
+          - datasource: trades
+            tools: [postgres.query, postgres.list_tables, postgres.describe_table, postgres.list_schemas]
+      - principal:
+          scopes: [mcp.admin]
+        allow:
+          - datasource: trades
+            tools: ["*"]
+
+    savedQueries: []
