@@ -37,6 +37,26 @@ public struct PrincipalMatcher: Hashable, Sendable, Codable {
             subject != nil || !scopes.isEmpty || !anyGroup.isEmpty || localDev
         return hasAtLeastOneCondition
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case subject, scopes, anyGroup, localDev
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.subject = try container.decodeIfPresent(String.self, forKey: .subject)
+        self.scopes = try container.decodeIfPresent(Set<String>.self, forKey: .scopes) ?? []
+        self.anyGroup = try container.decodeIfPresent(Set<String>.self, forKey: .anyGroup) ?? []
+        self.localDev = try container.decodeIfPresent(Bool.self, forKey: .localDev) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(subject, forKey: .subject)
+        if !scopes.isEmpty { try container.encode(scopes, forKey: .scopes) }
+        if !anyGroup.isEmpty { try container.encode(anyGroup, forKey: .anyGroup) }
+        if localDev { try container.encode(localDev, forKey: .localDev) }
+    }
 }
 
 /// A grant within an ACL rule: which datasources and tools this rule permits.

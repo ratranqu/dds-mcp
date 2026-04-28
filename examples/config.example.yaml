@@ -1,0 +1,87 @@
+# Example dds-mcp configuration. See docs/Configuration.md for the full
+# field-by-field reference.
+#
+# Conventions:
+#   ${env:NAME}            replaced with environment variable NAME (fail if unset)
+#   ${env:NAME:default}    replaced with NAME or default if NAME is unset
+#   ${file:/path/to/file}  replaced with the file's contents (great for K8s Secrets)
+
+server:
+  transport: http                         # http | stdio
+  http:
+    bind: 0.0.0.0
+    port: 8080
+    publicURL: ${env:DDS_MCP_PUBLIC_URL}  # used by OAuth resource_metadata
+
+oauth:
+  enabled: true
+  issuerURL: ${env:OAUTH_ISSUER_URL}
+  audience: ${env:OAUTH_AUDIENCE:dds-mcp}
+  jwksRefreshSeconds: 3600
+  requiredScopes: [mcp.use]
+  groupsClaim: groups                     # or 'roles' depending on your IdP
+
+telemetry:
+  serviceName: dds-mcp
+  otlp:
+    endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
+    wire: grpc                            # grpc | http
+    headers:
+      # authorization: ${file:/run/secrets/otel-bearer}
+  sampling:
+    strategy: parentbased-traceidratio
+    ratio: 1.0
+
+datasources:
+  - id: trades
+    kind: postgres
+    mode: read-only                       # read-only | read-write
+    postgres:
+      url: ${env:TRADES_DB_URL}
+      pool:   { minimum: 2, maximum: 16 }
+      limits: { queryTimeoutSeconds: 30, maxRows: 10000, maxResultBytes: 8388608 }
+      schema: { introspectOnStartup: true, refreshTTLSeconds: 0 }
+
+acl:
+  - principal:
+      anyGroup: [traders]
+    allow:
+      - datasource: trades
+        tools: [postgres.query, postgres.list_tables, postgres.describe_table, postgres.list_schemas]
+  - principal:
+      scopes: [mcp.admin]
+    allow:
+      - datasource: trades
+        tools: ["*"]
+
+savedQueries:
+  - name: trades_by_trader
+    datasource: trades
+    description: List recent trades for a given trader.
+    parameters:
+      - { name: traderId, type: integer, required: true,  description: "Trader.id" }
+      - { name: limit,    type: integer, required: false, default: "100" }
+    sql: |
+      SELECT t.id, t.volume, t.price, t.timestamp,
+             i.name AS instrument, v.name AS venue
+      FROM trade t
+      JOIN instrument i ON i.id = t.instrument_id
+      JOIN venue v      ON v.id = i.venue_id
+      WHERE t.trader_id = :traderId
+      ORDER BY t.timestamp DESC
+      LIMIT :limit
+
+  - name: portfolio_volume
+    datasource: trades
+    description: Total volume in a portfolio over an optional time window.
+    parameters:
+      - { name: portfolioId, type: integer,   required: true }
+      - { name: from,        type: timestamp, required: false }
+      - { name: to,          type: timestamp, required: false }
+    sql: |
+      SELECT COALESCE(SUM(t.volume), 0) AS total_volume
+      FROM trades_in_portfolio tp
+      JOIN trade t ON t.id = tp.trade_id
+      WHERE tp.portfolio_id = :portfolioId
+        AND (:from IS NULL OR t.timestamp >= :from)
+        AND (:to   IS NULL OR t.timestamp <  :to)

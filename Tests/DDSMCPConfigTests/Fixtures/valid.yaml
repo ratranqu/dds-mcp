@@ -1,0 +1,62 @@
+server:
+  transport: http
+  http:
+    bind: 0.0.0.0
+    port: 8080
+    publicURL: https://mcp.example.com
+
+oauth:
+  enabled: true
+  issuerURL: https://idp.example.com/realms/dds
+  audience: dds-mcp
+  jwksRefreshSeconds: 3600
+  requiredScopes: [mcp.use]
+  groupsClaim: groups
+
+telemetry:
+  serviceName: dds-mcp
+  otlp:
+    endpoint: https://otel.example.com:4318/v1/traces
+    wire: http
+    headers: {}
+  sampling:
+    strategy: parentbased-traceidratio
+    ratio: 1.0
+
+datasources:
+  - id: trades
+    kind: postgres
+    mode: read-only
+    postgres:
+      url: ${env:TRADES_DB_URL}
+      pool: { minimum: 2, maximum: 16 }
+      limits: { queryTimeoutSeconds: 30, maxRows: 10000, maxResultBytes: 8388608 }
+      schema: { introspectOnStartup: true, refreshTTLSeconds: 0 }
+
+acl:
+  - principal:
+      anyGroup: [traders]
+    allow:
+      - datasource: trades
+        tools: [postgres.query, postgres.list_tables, postgres.describe_table]
+  - principal:
+      scopes: [mcp.admin]
+    allow:
+      - datasource: trades
+        tools: ["*"]
+
+savedQueries:
+  - name: trades_by_trader
+    datasource: trades
+    description: List recent trades for a given trader.
+    parameters:
+      - { name: traderId, type: integer, required: true }
+      - { name: limit,    type: integer, required: false, default: "100" }
+    sql: |
+      SELECT t.id, t.volume, t.price, t.timestamp, i.name AS instrument, v.name AS venue
+      FROM trade t
+      JOIN instrument i ON i.id = t.instrument_id
+      JOIN venue v ON v.id = i.venue_id
+      WHERE t.trader_id = :traderId
+      ORDER BY t.timestamp DESC
+      LIMIT :limit
