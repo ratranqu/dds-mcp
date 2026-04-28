@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: write          # the coverage-floor auto-bump on main pushes commits
+  pull-requests: write     # benchmark PR comments
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SWIFT_VERSION: "6.3.1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.3.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install swift-format
+        run: |
+          curl -fsSL -o /tmp/swift-format.tar.gz https://github.com/apple/swift-format/archive/refs/tags/602.0.0.tar.gz
+          mkdir -p /tmp/swift-format && tar -xzf /tmp/swift-format.tar.gz -C /tmp/swift-format --strip-components=1
+          (cd /tmp/swift-format && swift build -c release --product swift-format)
+          install -m 0755 /tmp/swift-format/.build/release/swift-format /usr/local/bin/swift-format
+      - name: Run swift-format
+        run: swift-format lint --recursive --strict Sources Tests Benchmarks
+
+  build-and-test:
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.3.1-noble
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dds
+          POSTGRES_PASSWORD: dds
+          POSTGRES_DB: dds_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports: [5432:5432]
+    env:
+      DDS_MCP_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends libjemalloc-dev pkg-config
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: swift build
+        run: swift build --build-tests
+
+      - name: swift test (with coverage)
+        run: swift test --enable-code-coverage
+
+      - name: Generate LCOV
+        run: |
+          BIN_PATH="$(swift build --show-bin-path)"
+          XCTEST=$(find "$BIN_PATH" -name "*.xctest" -type f | head -1)
+          PROFDATA="$BIN_PATH/codecov/default.profdata"
+          if [[ ! -f "$PROFDATA" ]]; then
+            PROFDATA=$(find "$BIN_PATH/codecov" -name "*.profdata" | head -1)
+          fi
+          llvm-cov export \
+            -format=lcov \
+            -instr-profile="$PROFDATA" \
+            "$XCTEST" \
+            -ignore-filename-regex='/Tests/|/.build/|/Benchmarks/' \
+            > coverage.lcov
+
+      - name: Coverage ratchet
+        id: ratchet
+        run: |
+          PERCENT=$(./scripts/coverage-ratchet.sh)
+          echo "percent=$PERCENT" >> "$GITHUB_OUTPUT"
+
+      - name: Bump coverage floor on push to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          NEW=$(./scripts/update-coverage-floor.sh "${{ steps.ratchet.outputs.percent }}")
+          if ! git diff --quiet coverage-floor.txt; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add coverage-floor.txt
+            git commit -m "ci: bump coverage floor to ${NEW}%"
+            git push
+          fi
+
+  benchmark:
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.3.1-noble
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends libjemalloc-dev pkg-config
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-bench-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-bench-${{ runner.os }}-
+      - name: Build benchmarks
+        run: swift build -c release --target DDSMCPBenchmarks
+      - name: Run benchmarks (smoke)
+        run: swift package --disable-sandbox benchmark --quiet || true
